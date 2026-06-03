@@ -1,12 +1,20 @@
+import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { isApiUrlConfigured } from "@/api/client";
-import { queryEntities, getEntityById, getEntityObservations, getEntityRelationships, getFieldProvenance } from "@/api/endpoints/entities";
+import {
+  queryEntities,
+  getEntityById,
+  getEntityObservations,
+  getEntityRelationships,
+  getFieldProvenance,
+  listPotentialDuplicates,
+} from "@/api/endpoints/entities";
 import type { EntitiesQueryParams } from "@/types/api";
 
 export function useEntitiesQuery(params: EntitiesQueryParams) {
   return useQuery({
     queryKey: ["entities", params],
-    queryFn: () => queryEntities(params),
+    queryFn: ({ signal }) => queryEntities(params, { signal }),
     placeholderData: keepPreviousData,
     enabled: isApiUrlConfigured(),
   });
@@ -15,27 +23,30 @@ export function useEntitiesQuery(params: EntitiesQueryParams) {
 export function useEntityById(id: string | undefined) {
   return useQuery({
     queryKey: ["entity", id],
-    queryFn: () => getEntityById(id!),
+    queryFn: ({ signal }) => getEntityById(id!, { signal }),
     enabled: isApiUrlConfigured() && !!id,
   });
 }
 
-export function useEntityObservations(id: string | undefined) {
+export function useEntityObservations(
+  id: string | undefined,
+  options?: { limit?: number; offset?: number },
+) {
   return useQuery({
-    queryKey: ["entity-observations", id],
-    queryFn: () => getEntityObservations(id!),
+    queryKey: ["entity-observations", id, options?.limit ?? null, options?.offset ?? null],
+    queryFn: ({ signal }) => getEntityObservations(id!, { ...options, signal }),
     enabled: isApiUrlConfigured() && !!id,
   });
 }
 
 export function useEntityRelationships(
   id: string | undefined,
-  options?: { expand_entities?: boolean }
+  options?: { expand_entities?: boolean },
 ) {
   const expand = options?.expand_entities ?? false;
   return useQuery({
     queryKey: ["entity-relationships", id, expand],
-    queryFn: () => getEntityRelationships(id!, { expand_entities: expand }),
+    queryFn: ({ signal }) => getEntityRelationships(id!, { expand_entities: expand, signal }),
     enabled: isApiUrlConfigured() && !!id,
   });
 }
@@ -43,7 +54,33 @@ export function useEntityRelationships(
 export function useFieldProvenance(entityId: string | undefined, field: string | undefined) {
   return useQuery({
     queryKey: ["field-provenance", entityId, field],
-    queryFn: () => getFieldProvenance(entityId!, field!),
+    queryFn: ({ signal }) => getFieldProvenance(entityId!, field!, { signal }),
     enabled: isApiUrlConfigured() && !!entityId && !!field,
   });
+}
+
+/**
+ * Returns the set of entity IDs that appear in at least one duplicate candidate
+ * pair for the given entity_type. When entity_type is absent or blank the query
+ * is disabled and an empty Set is returned.
+ */
+export function useDuplicateCandidateIds(entityType: string | undefined) {
+  const query = useQuery({
+    queryKey: ["potential-duplicates", entityType],
+    queryFn: ({ signal }) => listPotentialDuplicates(entityType!, { limit: 200, signal }),
+    enabled: isApiUrlConfigured() && !!entityType,
+    // Stale after 2 minutes; duplicates change slowly
+    staleTime: 2 * 60 * 1000,
+  });
+
+  const ids = useMemo<Set<string>>(() => {
+    const set = new Set<string>();
+    for (const c of query.data?.candidates ?? []) {
+      if (c.entity_a.id) set.add(c.entity_a.id);
+      if (c.entity_b.id) set.add(c.entity_b.id);
+    }
+    return set;
+  }, [query.data]);
+
+  return { ids, query };
 }
