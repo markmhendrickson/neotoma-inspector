@@ -257,6 +257,7 @@ export interface RelatedEntityExpansion {
   provenance?: Record<string, unknown>;
   raw_fragments?: Record<string, unknown>;
   entity_type_label?: string | null;
+  last_observation_at?: string;
 }
 
 export interface EntityRelationshipsResponse {
@@ -626,7 +627,30 @@ export interface ServerInfo {
   mcpUrl?: string;
   /** Resolved `NEOTOMA_ENV` on the API process (`development` | `production`). */
   neotoma_env?: string;
+  /** Package version (`x.y.z`). */
+  version?: string;
+  /** Git SHA or fly machine version from the server environment. */
+  git_sha?: string | null;
+  /** Named endpoint paths relative to the API base. */
+  endpoints?: Record<string, string>;
 }
+
+/**
+ * Server-resolved mode reported by /me. The server picks one of these at boot
+ * via `resolveSandboxMode()`; UI gates downstream branch on this value.
+ *
+ *   - `local`          — installed end-user app (single user, real data).
+ *   - `production`     — hosted multi-tenant production deployment.
+ *   - `local_sandbox`  — developer's per-install dev environment.
+ *   - `hosted_sandbox` — public sandbox at neotoma.io (funnel landing).
+ *   - `refuse`         — v0.11.1 advisory shape; surfaced for debug only.
+ */
+export type ServerMode =
+  | "local"
+  | "production"
+  | "local_sandbox"
+  | "hosted_sandbox"
+  | "refuse";
 
 export interface UserInfo {
   user_id: string;
@@ -636,6 +660,12 @@ export interface UserInfo {
     data_dir: string;
     sqlite_db: string;
   };
+  /**
+   * Boot-resolved server mode. Always set when the server has completed
+   * startup; absent only in degraded states (test harness without
+   * startHTTPServer, or pre-resolver init).
+   */
+  sandbox_mode?: ServerMode;
 }
 
 export interface StoreRequest {
@@ -658,6 +688,8 @@ export interface StoreRelationship {
 }
 
 export interface StoreResponse {
+  source_id?: string;
+  entities?: Array<{ entity_id: string; entity_type: string; observation_id?: string }>;
   structured?: {
     success: boolean;
     entities: Array<{ entity_id: string; entity_type: string; observation_id: string }>;
@@ -678,6 +710,11 @@ export interface PaginatedResponse<T> {
   limit: number;
   offset: number;
   items: T[];
+}
+
+export interface SnapshotFilter {
+  op: "eq" | "in" | "gt" | "lt" | "gte" | "lte" | "contains";
+  value: unknown;
 }
 
 export interface EntitiesQueryParams {
@@ -704,6 +741,8 @@ export interface EntitiesQueryParams {
     | "heuristic_name"
     | "heuristic_fallback"
     | "target_id";
+  /** Filter entities by snapshot field values. */
+  snapshot_filters?: Record<string, SnapshotFilter>;
 }
 
 export interface ObservationsQueryParams {
@@ -736,4 +775,50 @@ export interface HealthCheckResult {
   stale_snapshots?: number;
   details?: Record<string, unknown>[];
   auto_fix?: boolean;
+}
+
+export interface UsageStats {
+  /** Count of active (non-merged) entities per entity_type, sorted by count desc. */
+  entities_by_type: Record<string, number>;
+  /** Total active entities. */
+  total_entities: number;
+  /** Count of observations grouped by observation_source. */
+  observations_by_source: Record<string, number>;
+  /** Total observations. */
+  total_observations: number;
+  /** Number of entities created in the last 7 days. */
+  entities_created_last_7_days: number;
+  /** Number of entities created in the last 30 days. */
+  entities_created_last_30_days: number;
+  /** Number of distinct entity_types that have a registered schema. */
+  entity_types_with_schema: number;
+  /** Total distinct entity_types present in the entities table. */
+  entity_types_total: number;
+  last_updated: string;
+}
+
+// FU-2026-05-003: Conversation turn index — drives per-turn anchor sections
+// (#msg-N, #stored-N, #retrieved-N, #issues-N) and the turn timeline sidebar.
+export interface ConversationTurnEntityRef {
+  entity_id: string;
+  entity_type: string;
+  canonical_name?: string | null;
+}
+
+export interface ConversationTurnIndexTurn {
+  turn_number: number;
+  message_entity_id: string;
+  role: string;
+  turn_key: string;
+  content_preview?: string | null;
+  created_at?: string | null;
+  stored: ConversationTurnEntityRef[];
+  retrieved: ConversationTurnEntityRef[];
+  issues: ConversationTurnEntityRef[];
+}
+
+export interface ConversationTurnIndex {
+  conversation_id: string;
+  conversation_entity_id: string;
+  turns: ConversationTurnIndexTurn[];
 }

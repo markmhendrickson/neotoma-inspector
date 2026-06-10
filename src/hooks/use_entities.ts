@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { isApiUrlConfigured } from "@/api/client";
 import {
@@ -7,7 +6,6 @@ import {
   getEntityObservations,
   getEntityRelationships,
   getFieldProvenance,
-  listPotentialDuplicates,
 } from "@/api/endpoints/entities";
 import type { EntitiesQueryParams } from "@/types/api";
 
@@ -57,30 +55,4 @@ export function useFieldProvenance(entityId: string | undefined, field: string |
     queryFn: ({ signal }) => getFieldProvenance(entityId!, field!, { signal }),
     enabled: isApiUrlConfigured() && !!entityId && !!field,
   });
-}
-
-/**
- * Returns the set of entity IDs that appear in at least one duplicate candidate
- * pair for the given entity_type. When entity_type is absent or blank the query
- * is disabled and an empty Set is returned.
- */
-export function useDuplicateCandidateIds(entityType: string | undefined) {
-  const query = useQuery({
-    queryKey: ["potential-duplicates", entityType],
-    queryFn: ({ signal }) => listPotentialDuplicates(entityType!, { limit: 200, signal }),
-    enabled: isApiUrlConfigured() && !!entityType,
-    // Stale after 2 minutes; duplicates change slowly
-    staleTime: 2 * 60 * 1000,
-  });
-
-  const ids = useMemo<Set<string>>(() => {
-    const set = new Set<string>();
-    for (const c of query.data?.candidates ?? []) {
-      if (c.entity_a.id) set.add(c.entity_a.id);
-      if (c.entity_b.id) set.add(c.entity_b.id);
-    }
-    return set;
-  }, [query.data]);
-
-  return { ids, query };
 }

@@ -41,14 +41,12 @@ function basePathTrailingSlashRedirectPlugin(base: string): Plugin | null {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   const apiUrl = getDefaultApiUrl();
-  // Default `/inspector/` matches how Neotoma mounts the bundled SPA. Without
-  // this, `vite build` emits `/assets/...` and the browser loads HTML (wrong
-  // MIME) for CSS/JS. Override with `VITE_PUBLIC_BASE_PATH=/` (or a repo path)
-  // for GitHub Pages and other hosts — see `inspector/README.md`.
+  // Default `/` serves the SPA at the server root. Override with
+  // `VITE_PUBLIC_BASE_PATH=/inspector/` to restore the legacy sub-path mount.
   const explicitBase = process.env.VITE_PUBLIC_BASE_PATH?.trim();
-  const base = normalizeBasePath(explicitBase ?? "/inspector/");
+  const base = normalizeBasePath(explicitBase ?? "/");
   /** When set (e.g. `../dist/inspector`), `vite build --watch` updates the tree the API serves first. */
   const outDirFromEnv = process.env.NEOTOMA_INSPECTOR_OUT_DIR?.trim();
   const buildOutDir = outDirFromEnv
@@ -69,6 +67,13 @@ export default defineConfig(() => {
     outDirOutsideRoot &&
     process.env.NEOTOMA_INSPECTOR_BUILD_WATCH_POLL !== "0";
 
+  const inspectorSourceBuild =
+    mode === "development" ||
+    outDirOutsideRoot ||
+    ["1", "true", "yes"].includes(
+      (process.env.VITE_INSPECTOR_SOURCE_BUILD ?? "").trim().toLowerCase(),
+    );
+
   const devPortRaw =
     process.env.VITE_INSPECTOR_DEV_PORT?.trim() ||
     process.env.INSPECTOR_DEV_PORT?.trim() ||
@@ -80,6 +85,11 @@ export default defineConfig(() => {
   return {
     base,
     clearScreen: false,
+    define: {
+      "import.meta.env.VITE_INSPECTOR_SOURCE_BUILD": JSON.stringify(
+        inspectorSourceBuild ? "1" : "",
+      ),
+    },
     plugins: [...(slashRedirect ? [slashRedirect] : []), react()],
     resolve: {
       alias: {

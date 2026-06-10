@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEntitiesQuery } from "@/hooks/use_entities";
+import { showInitialQuerySkeleton } from "@/lib/query_loading";
 import { PageShell } from "@/components/layout/page_shell";
 import { ListSkeleton, QueryErrorAlert } from "@/components/shared/query_status";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/utils/issue_navigation";
 import { bulkCloseIssues, bulkRemoveIssues } from "@/api/endpoints/issues";
 import { IssueAuthorLine } from "@/components/shared/issue_author_attribution";
+import { formatDate } from "@/lib/utils";
 import type { EntitySnapshot } from "@/types/api";
 
 function rowEntityId(issue: EntitySnapshot): string {
@@ -37,8 +39,8 @@ function submittedAtMs(issue: EntitySnapshot): number {
 function formatSubmitted(issue: EntitySnapshot): string | null {
   const raw = submittedAtRaw(issue);
   if (!raw) return null;
-  const d = new Date(raw);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString() : null;
+  const formatted = formatDate(raw);
+  return formatted === "—" ? null : formatted;
 }
 
 export default function IssuesPage() {
@@ -231,19 +233,19 @@ export default function IssuesPage() {
         </p>
       )}
 
-      {query.isLoading && <ListSkeleton />}
+      {showInitialQuerySkeleton(query) && <ListSkeleton />}
       {query.error && (
         <QueryErrorAlert title="Failed to load issues">{query.error.message}</QueryErrorAlert>
       )}
 
-      {!query.isLoading && !query.error && issues.length === 0 && (
+      {!showInitialQuerySkeleton(query) && !query.error && issues.length === 0 && (
         <p className="text-muted-foreground">
           No {filter === "all" ? "" : filter} issues found. Use{" "}
           <code className="text-sm">neotoma issues sync</code> to pull from GitHub.
         </p>
       )}
 
-      {!query.isLoading && issues.length > 0 && (
+      {!showInitialQuerySkeleton(query) && issues.length > 0 && (
         <div className="space-y-2">
           {issues.map((issue) => {
             const id = rowEntityId(issue);

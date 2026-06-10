@@ -1,45 +1,52 @@
-import { Link } from "react-router-dom";
-import { isApiUrlConfigured, MISSING_API_URL_MESSAGE } from "@/api/client";
+import { useMe } from "@/hooks/use_infra";
+import { isApiUrlConfigured } from "@/api/client";
+import { BundledDocsFooter } from "@/components/layout/bundled_docs_footer";
 import { PageShell } from "@/components/layout/page_shell";
-import { PinnedDashboardPanel } from "../components/home/pinned_dashboard_panel";
-import { ConversationsSection } from "../components/home/conversations_section";
-import { ActivitySection } from "../components/home/activity_section";
-import { IssuesSection } from "../components/home/issues_section";
-import { EntitiesSection } from "../components/home/entities_section";
-import { EntityTypesSection } from "../components/home/entity_types_section";
-import { ObservationsSection } from "../components/home/observations_section";
-import { SourcesSection } from "../components/home/sources_section";
-import { RelationshipsSection } from "../components/home/relationships_section";
-import { TimelineSection } from "../components/home/timeline_section";
+import { StatTotalsGrid } from "@/components/shared/stat_totals_grid";
+import { HeroSection } from "@/components/home/hero_section";
+import { StateFlowDiagram } from "@/components/home/state_flow_diagram";
+import { DifferentiatorStrip } from "@/components/home/differentiator_strip";
+import { OutcomesCarousel } from "@/components/home/outcomes_carousel";
+import { FaqPreviewSection } from "@/components/home/faq_preview_section";
+import { QuotesStrip } from "@/components/home/quotes_strip";
 
+/**
+ * Marketing home — six stacked sections in order:
+ *
+ *   1. Hero (headline, subheader, chips, primary + GitHub CTA)
+ *   2. State flow diagram (invoice → stored → balance answer)
+ *   3. Differentiator strip (vs platform memory / RAG / SQLite / cloud)
+ *   4. Before/after outcomes carousel (4 categories)
+ *   5. FAQ preview (3 highest-priority questions; link to /faq)
+ *   6. Quotes + final install/docs CTA bar
+ *
+ * The `StatTotalsGrid` is shown only for users hitting their own configured
+ * instance (`isApiUrlConfigured()`) — first-time public visitors do not see
+ * a wall of zero counts.
+ */
 export default function HomePage() {
-  if (!isApiUrlConfigured()) {
-    return (
-      <PageShell title="Home">
-        <div className="rounded-lg border p-6 text-center">
-          <p className="mb-4 text-muted-foreground">{MISSING_API_URL_MESSAGE}</p>
-          <Link to="/settings" className="text-sm font-medium underline underline-offset-4">
-            Open Settings
-          </Link>
-        </div>
-      </PageShell>
-    );
-  }
+  const me = useMe();
+  const mode = me.data?.sandbox_mode;
+  // The sandbox CTA is the right primary when the server can mint an
+  // ephemeral session for the visitor. In `local` mode the visitor is
+  // already on their own install and the install CTA is noise; flip to docs.
+  const sandboxAvailable = mode === "hosted_sandbox" || mode === "local_sandbox";
+  const showOperatorStats = isApiUrlConfigured() && mode === "local";
 
   return (
-    <PageShell title="Home">
-      <PinnedDashboardPanel />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <ConversationsSection />
-        <ActivitySection />
-        <IssuesSection />
-        <EntitiesSection />
-        <EntityTypesSection />
-        <ObservationsSection />
-        <SourcesSection />
-        <RelationshipsSection />
-        <TimelineSection />
-      </div>
-    </PageShell>
+    <div className="flex min-h-full flex-col">
+      <PageShell>
+        <div className="space-y-12">
+          <HeroSection sandboxAvailable={sandboxAvailable} />
+          {showOperatorStats ? <StatTotalsGrid /> : null}
+          <StateFlowDiagram />
+          <DifferentiatorStrip />
+          <OutcomesCarousel />
+          <FaqPreviewSection />
+          <QuotesStrip />
+        </div>
+      </PageShell>
+      <BundledDocsFooter />
+    </div>
   );
 }

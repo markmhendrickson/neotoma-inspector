@@ -120,7 +120,10 @@ export function absoluteDateTime(ts: string | undefined | null): string {
   try {
     const d = new Date(ts);
     if (isNaN(d.getTime())) return "";
-    return d.toLocaleString();
+    return d.toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "medium",
+    });
   } catch {
     return "";
   }
@@ -197,6 +200,36 @@ export function truncate(s: string, max: number): string {
   return s.slice(0, max - 1) + "…";
 }
 
+/** Keep at most `maxLines` newline-separated lines; append ellipsis when truncated. */
+export function truncateLines(s: string, maxLines: number): string {
+  if (maxLines < 1) return "…";
+  const normalized = s.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines.length <= maxLines) return s;
+  return `${lines.slice(0, maxLines).join("\n")}…`;
+}
+
+/**
+ * Compact snapshot field previews: cap explicit line count, then character count.
+ * Does not affect expanded / full-text views.
+ */
+export function compactFieldPreview(
+  s: string,
+  maxLines = 6,
+  maxChars = 400
+): string {
+  return truncate(truncateLines(s, maxLines), maxChars);
+}
+
+/** True when {@link compactFieldPreview} would shorten the string. */
+export function isFieldPreviewTruncated(
+  s: string,
+  maxLines = 6,
+  maxChars = 400
+): boolean {
+  return compactFieldPreview(s, maxLines, maxChars) !== s;
+}
+
 /** Short ID hint for copy affordances: `ent_197f7a…`. */
 export function shortId(id: string | null | undefined, len = 6): string {
   if (!id) return "";
@@ -268,15 +301,30 @@ export function isLikelyMachineCanonicalName(name: string | null | undefined): b
   if (/^id:turn_key:/i.test(s)) return true;
   if (/^turn_key:/i.test(s)) return true;
   if (/^ent_[a-z0-9]{20,}$/i.test(s)) return true;
+  if (/^conversation:[0-9a-f-]{36}$/i.test(s)) return true;
+  if (/^conversation_message:/i.test(s)) return true;
   const colons = s.match(/:/g);
   if (colons && colons.length >= 5 && s.length >= 48) return true;
   return false;
 }
 
+/** Loose key for comparing identity canonical_name to snapshot display titles. */
+function canonicalNameDisplayKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function canonicalNameMatchesFriendlyTitle(canonicalName: string, friendly: string): boolean {
+  const a = canonicalNameDisplayKey(canonicalName);
+  const b = canonicalNameDisplayKey(friendly);
+  if (!a || !b) return false;
+  return a === b;
+}
+
 /**
- * Best-effort headline for entity detail pages and lists: prefers a real
- * title from the snapshot when `canonical_name` is missing or machine-like,
- * then falls back to type + short id.
+ * Best-effort headline for entity detail pages and lists: prefers snapshot
+ * `name` / `title` (preserving user casing) when it matches the stored
+ * identity `canonical_name`, uses human canonical_name when it differs,
+ * and falls back when canonical_name is missing or machine-like.
  */
 export function entityDisplayHeadline(input: {
   canonical_name?: string | null;
@@ -293,6 +341,9 @@ export function entityDisplayHeadline(input: {
   const friendly = snapshotFriendlyTitle(snap);
   const cn = typeof input.canonical_name === "string" ? input.canonical_name.trim() : "";
 
+  if (friendly && cn && canonicalNameMatchesFriendlyTitle(cn, friendly)) {
+    return friendly;
+  }
   if (cn && !isLikelyMachineCanonicalName(cn)) return cn;
   if (friendly) return friendly;
   if (cn) return cn;
@@ -301,4 +352,40 @@ export function entityDisplayHeadline(input: {
   const typeBit = humanizeEntityType(input.entity_type ?? undefined, input.entity_type_label ?? undefined);
   if (eid) return `${typeBit || "Entity"} · ${shortId(eid, 8)}`;
   return typeBit || "Entity";
+}
+
+/**
+ * Optional secondary identity line (e.g. `conversation:<uuid>`) when it adds
+ * information beyond the page headline and snapshot id fields.
+ */
+export function entityIdentityKeyForDisplay(input: {
+  canonical_name?: string | null;
+  entity_type?: string | null;
+  page_heading?: string | null;
+  snapshot?: Record<string, unknown> | null;
+}): string | null {
+  const cn = typeof input.canonical_name === "string" ? input.canonical_name.trim() : "";
+  if (!cn || !isLikelyMachineCanonicalName(cn)) return cn || null;
+
+  const snap =
+    input.snapshot && typeof input.snapshot === "object" && !Array.isArray(input.snapshot)
+      ? (input.snapshot as Record<string, unknown>)
+      : {};
+
+  if (input.entity_type === "conversation") {
+    const conversationId = snap.conversation_id;
+    if (typeof conversationId === "string" && conversationId.trim()) {
+      const id = conversationId.trim();
+      if (cn === `conversation:${id}` || cn.endsWith(id)) {
+        return null;
+      }
+    }
+  }
+
+  const heading = typeof input.page_heading === "string" ? input.page_heading.trim() : "";
+  if (heading && canonicalNameMatchesFriendlyTitle(cn, heading)) {
+    return null;
+  }
+
+  return cn;
 }

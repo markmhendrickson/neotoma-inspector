@@ -196,12 +196,22 @@ function formatHttpErrorMessage(status: number, body: string, requestPath?: stri
   }
 }
 
+export type FetchOptions = {
+  signal?: AbortSignal;
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const base = requireApiBase();
   const url = `${base}${path}`;
   const token = getAuthToken();
 
   const headers: Record<string, string> = {
+    // MUST set Accept on every API call. With content-negotiation unification
+    // (plan ent_1f176dbbe9a39e6bbad27f1f), the same URL serves both API JSON
+    // and the Inspector SPA shell, dispatched on Accept. Missing Accept →
+    // server defaults to JSON for back-compat, but explicit declaration is
+    // the invariant for the SPA so cache/proxy behavior stays predictable.
+    Accept: "application/json",
     "Content-Type": "application/json",
     ...(init?.headers as Record<string, string>),
   };
@@ -209,7 +219,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, { ...init, headers, credentials: "include" });
+  const res = await fetch(url, { ...init, headers, credentials: "include", signal: init?.signal });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(formatHttpErrorMessage(res.status, body, path));
@@ -217,7 +227,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function get<T>(path: string, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+export function get<T>(
+  path: string,
+  params?: Record<string, string | number | boolean | undefined>,
+  fetch?: FetchOptions,
+): Promise<T> {
   let queryString = "";
   if (params) {
     const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== "");
@@ -225,7 +239,7 @@ export function get<T>(path: string, params?: Record<string, string | number | b
       queryString = "?" + entries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
     }
   }
-  return request<T>(path + queryString);
+  return request<T>(path + queryString, { signal: fetch?.signal });
 }
 
 function buildQueryString(params?: Record<string, string | number | boolean | undefined>): string {
@@ -246,13 +260,17 @@ export function buildApiUrl(path: string, params?: Record<string, string | numbe
  */
 export async function getText(
   path: string,
-  params?: Record<string, string | number | boolean | undefined>
+  params?: Record<string, string | number | boolean | undefined>,
+  fetchOpts?: FetchOptions,
 ): Promise<string> {
   const url = buildApiUrl(path, params);
   const token = getAuthToken();
-  const headers: Record<string, string> = {};
+  // Markdown-typed endpoints (e.g. /entities/:id/markdown). Setting Accept
+  // explicitly so content negotiation can't surface the Inspector SPA shell
+  // for these calls.
+  const headers: Record<string, string> = { Accept: "text/markdown, text/plain, */*" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(url, { headers, credentials: "include" });
+  const res = await fetch(url, { headers, credentials: "include", signal: fetchOpts?.signal });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(body || `HTTP ${res.status}`);
@@ -262,13 +280,17 @@ export async function getText(
 
 export async function getBlob(
   path: string,
-  params?: Record<string, string | number | boolean | undefined>
+  params?: Record<string, string | number | boolean | undefined>,
+  fetchOpts?: FetchOptions,
 ): Promise<Blob> {
   const url = buildApiUrl(path, params);
   const token = getAuthToken();
-  const headers: Record<string, string> = {};
+  // Binary downloads (files, images). Accept anything except text/html so we
+  // cannot accidentally pull the Inspector SPA shell when content-negotiation
+  // is active on overlapping routes.
+  const headers: Record<string, string> = { Accept: "application/octet-stream, */*" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(url, { headers, credentials: "include" });
+  const res = await fetch(url, { headers, credentials: "include", signal: fetchOpts?.signal });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(body || `HTTP ${res.status}`);
@@ -276,20 +298,22 @@ export async function getBlob(
   return res.blob();
 }
 
-export function post<T>(path: string, body?: unknown): Promise<T> {
+export function post<T>(path: string, body?: unknown, fetch?: FetchOptions): Promise<T> {
   return request<T>(path, {
     method: "POST",
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: fetch?.signal,
   });
 }
 
-export function patch<T>(path: string, body?: unknown): Promise<T> {
+export function patch<T>(path: string, body?: unknown, fetch?: FetchOptions): Promise<T> {
   return request<T>(path, {
     method: "PATCH",
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: fetch?.signal,
   });
 }
 
-export function del<T>(path: string): Promise<T> {
-  return request<T>(path, { method: "DELETE" });
+export function del<T>(path: string, fetch?: FetchOptions): Promise<T> {
+  return request<T>(path, { method: "DELETE", signal: fetch?.signal });
 }

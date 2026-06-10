@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useEntitiesQuery, useDuplicateCandidateIds } from "@/hooks/use_entities";
+import { useEntitiesQuery } from "@/hooks/use_entities";
 import { useAgentGrants } from "@/hooks/use_agents";
 import { PageShell } from "@/components/layout/page_shell";
 import type { HeaderSearchContextValue } from "@/components/layout/page_title_context";
@@ -37,7 +37,6 @@ import { EntityFieldFilterBar } from "@/components/shared/entity_field_filter_ba
 import { BulkActionBar } from "@/components/shared/bulk_action_bar";
 import { EntityBoardView } from "@/components/shared/entity_board_view";
 import { CreateEntityDialog } from "@/components/shared/create_entity_dialog";
-import { DuplicateBadge } from "@/components/shared/duplicate_badge";
 import { getSavedViews, saveView, generateViewId, type SavedView } from "@/lib/saved_views";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Filter, LayoutGrid, List, Plus, Save } from "lucide-react";
@@ -73,7 +72,6 @@ export default function EntitiesPage({ typeSlug }: { typeSlug?: string } = {}) {
   const schemasQ = useSchemas();
   const schemaQ = useSchemaByType(entityType || undefined);
   const admissionGrants = grantsQ.data?.grants ?? [];
-  const { ids: duplicateIds } = useDuplicateCandidateIds(entityType || undefined);
 
   const listColumnConfig = useMemo(
     () => buildEntitiesListColumnConfig(entityType ? schemaQ.data : null),
@@ -266,17 +264,14 @@ export default function EntitiesPage({ typeSlug }: { typeSlug?: string } = {}) {
         cell: ({ row }) => {
           const eid = entityRowId(row.original);
           return (
-            <span className="flex items-center gap-0">
-              <Link to={`/entities/${encodeURIComponent(eid)}`} className="font-medium text-primary hover:underline">
-                {String(
-                  row.original.canonical_name ||
-                    row.original.snapshot?.name ||
-                    row.original.snapshot?.title ||
-                    truncateId(eid),
-                )}
-              </Link>
-              {duplicateIds.has(eid) && <DuplicateBadge entityId={eid} />}
-            </span>
+            <Link to={`/entities/${encodeURIComponent(eid)}`} className="font-medium text-primary hover:underline">
+              {String(
+                row.original.canonical_name ||
+                  row.original.snapshot?.name ||
+                  row.original.snapshot?.title ||
+                  truncateId(eid),
+              )}
+            </Link>
           );
         },
       },
@@ -320,7 +315,7 @@ export default function EntitiesPage({ typeSlug }: { typeSlug?: string } = {}) {
     );
 
     return [...fixed, ...snapshotColumns];
-  }, [admissionGrants, duplicateIds, entityType, schemaQ.data]);
+  }, [admissionGrants, entityType, schemaQ.data]);
 
   function handleSaveView() {
     if (!entityType) return;
